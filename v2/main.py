@@ -4,6 +4,8 @@ import re
 import socket
 from datetime import datetime
 from pathlib import Path
+import random
+import time
 
 # Add project root to path
 project_root = Path(__file__).parent.parent
@@ -12,7 +14,7 @@ sys.path.append(str(project_root))
 from core.openssl import check_pq_tls
 
 # Paths
-DOMAINS_FILE = Path(__file__).parent / "data" / "domains_br.txt"
+DOMAINS_FILE = Path(__file__).parent / "data" / "domains_br_v2.txt"
 RESULTS_DIR = Path(__file__).parent / "results"
 LIMIT = 10000
 
@@ -105,10 +107,13 @@ def scan_domain(domain):
 
 def main():
     # Read domains
+    inicio = time.time()
     with open(DOMAINS_FILE) as f:
         domains = [line.strip() for line in f if line.strip()]
 
-    # Apply limit
+    # Apply limit and random
+    #random.seed(42)  # Reproducible
+    #random.shuffle(domains)
     domains = domains[:LIMIT]
     total = len(domains)
 
@@ -141,7 +146,8 @@ def main():
             print(f"[{i}/{total}] {domain}: {status}")
 
     print(f"\nResults saved to: {output_file}")
-
+    fin = time.time()
+    print(f"Tiempo de ejecución: {fin - inicio} segundos")
 
 if __name__ == "__main__":
     main()
