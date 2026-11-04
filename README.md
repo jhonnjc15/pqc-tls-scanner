@@ -14,13 +14,21 @@ Escáner TLS para detectar soporte de grupos post-cuánticos (ML-KEM) en servido
 curl -LsSf https://astral.sh/uv/install.sh | sh
 source $HOME/.local/bin/env
 
-# 2. Instalar Python 3.15 (requerido para APIs de grupos TLS 1.3)
-uv python install --pre 3.15
+# 2. Instalar Python 3.15 estable (requerido para APIs de grupos TLS 1.3)
+uv python install 3.15
 
 # 3. Clonar y usar
 git clone git@github.com:jhonnjc15/pqc-tls-scanner.git
 cd pqc-tls-scanner
 uv run --python 3.15 v1/main.py cloudflare.com "X25519MLKEM768:X25519"
+```
+
+Si `uv` indica `No download found` al instalar Python 3.15, actualiza el gestor con `uv self update` y repite `uv python install 3.15`.
+
+Para comprobar el intérprete y la versión de OpenSSL utilizados por el proyecto:
+
+```bash
+uv run --python 3.15 python -c 'import sys, ssl; print(sys.version); print(ssl.OPENSSL_VERSION)'
 ```
 
 ## Por qué Python 3.15
