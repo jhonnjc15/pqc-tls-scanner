@@ -447,7 +447,8 @@ def validate_groups():
             raise RuntimeError(f"El entorno no reconoce {profile_id} ({groups}): {exc}") from exc
 
 
-def measure_endpoint(domain, endpoint, round_id, campaign_id, timeout, profile_delay):
+def measure_endpoint(domain, endpoint, round_id, campaign_id, timeout, profile_delay,
+                     domain_index, domain_total):
     rows = []
     for index, profile in enumerate(PROFILES):
         if index:
@@ -456,12 +457,19 @@ def measure_endpoint(domain, endpoint, round_id, campaign_id, timeout, profile_d
         row = measurement_row(domain, endpoint, round_id, probe)
         row["campaign_id"] = campaign_id
         rows.append(row)
+        domain_percentage = domain_index / domain_total * 100
+        print(
+            f"[round {round_id}] [{domain_index}/{domain_total} {domain_percentage:5.1f}%] "
+            f"{domain['original_domain']} | {profile[0]} | "
+            f"{probe['measurement_status']} | {probe['response_time_ms']} ms",
+            flush=True,
+        )
     return rows
 
 
 def process_domain(domain, round_id, campaign_id, timeout, profile_delay, catalogs,
                    attribution_cache, previous_endpoints, discoveries, endpoints,
-                   measurements, infrastructures):
+                   measurements, infrastructures, domain_index, domain_total):
     if domain["input_status"] != "VALID":
         domain["discovery_status"] = domain["input_status"]
         return
@@ -479,10 +487,16 @@ def process_domain(domain, round_id, campaign_id, timeout, profile_delay, catalo
     key = domain["normalized_domain"]
     selected = endpoint_for_round(previous_endpoints.get(key), selected)
     if not selected:
-        measurements.extend(
-            empty_measurement(domain, None, round_id, profile_id, "No se confirmó un endpoint TLS")
-            for profile_id, _requested, _groups in PROFILES
-        )
+        for index, (profile_id, _requested, _groups) in enumerate(PROFILES):
+            measurements.append(
+                empty_measurement(domain, None, round_id, profile_id, "No se confirmó un endpoint TLS")
+            )
+            domain_percentage = domain_index / domain_total * 100
+            print(
+                f"[round {round_id}] [{domain_index}/{domain_total} {domain_percentage:5.1f}%] "
+                f"{domain['original_domain']} | {profile_id} | NOT_EXECUTED",
+                flush=True,
+            )
         return
 
     selected.update(
@@ -499,7 +513,10 @@ def process_domain(domain, round_id, campaign_id, timeout, profile_delay, catalo
     infrastructure = attribute(selected["connected_ip"], timeout, catalogs, attribution_cache)
     infrastructure.update(campaign_id=campaign_id, endpoint_id=selected["endpoint_id"], round_id=round_id)
     infrastructures.append(infrastructure)
-    measurements.extend(measure_endpoint(domain, selected, round_id, campaign_id, timeout, profile_delay))
+    measurements.extend(
+        measure_endpoint(domain, selected, round_id, campaign_id, timeout, profile_delay,
+                         domain_index, domain_total)
+    )
 
 
 def parse_args(argv=None):
@@ -545,11 +562,11 @@ def main(argv=None):
     try:
         for round_id in range(1, args.rounds + 1):
             round_started = utc_now()
-            for domain in domains:
+            for domain_index, domain in enumerate(domains, 1):
                 process_domain(
                     domain, round_id, campaign_id, args.timeout, args.profile_delay,
                     catalogs, attribution_cache, previous_endpoints, discoveries,
-                    endpoints, measurements, infrastructures,
+                    endpoints, measurements, infrastructures, domain_index, len(domains),
                 )
             metadata[f"round_{round_id}_started_at_utc"] = round_started
             metadata[f"round_{round_id}_ended_at_utc"] = utc_now()
