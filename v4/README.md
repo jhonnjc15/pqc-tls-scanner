@@ -2,6 +2,10 @@
 
 Escanea dominios con los perfiles TLS/PQC `P0` a `P6` y guarda un Excel.
 
+La hoja `measurements` incluye `response_time_ms` para cada perfil. El valor
+representa el tiempo transcurrido desde el inicio del probe hasta completar la
+conexión TCP y el handshake TLS, incluyendo los casos con error.
+
 ```bash
 uv run python v4/main.py \
   --input v4/data/job_9itCu1iqM-UyYjesQStVyKlTY9nw.csv \

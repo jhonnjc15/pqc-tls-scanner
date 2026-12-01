@@ -50,7 +50,7 @@ PROFILES = (
 )
 MEASUREMENT_FIELDS = (
     "campaign_id", "endpoint_id", "pais", "prefijo", "top_pais", "rank_global", "domain", "final_host", "round_id",
-    "profile_id", "timestamp_utc", "connected_ip", "sni", "port",
+    "profile_id", "timestamp_utc", "response_time_ms", "connected_ip", "sni", "port",
     "tls_version_requested", "tls_version", "negotiated_group", "measurement_status",
     "error_type", "error_message",
 )
@@ -240,6 +240,7 @@ def classify_tls_error(exc):
 def tls_probe(host, ip, profile, timeout):
     profile_id, requested, groups = profile
     timestamp = utc_now()
+    started = time.perf_counter()
     try:
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
         context.check_hostname = False
@@ -253,6 +254,7 @@ def tls_probe(host, ip, profile, timeout):
                 tls_sock.do_handshake()
                 return {
                     "profile_id": profile_id, "timestamp_utc": timestamp, "connected_ip": ip,
+                    "response_time_ms": round((time.perf_counter() - started) * 1000, 3),
                     "tls_version_requested": requested, "tls_version": tls_sock.version() or "",
                     "negotiated_group": tls_sock.group() or "", "measurement_status": "SUCCESS",
                     "error_type": "", "error_message": "",
@@ -260,6 +262,7 @@ def tls_probe(host, ip, profile, timeout):
     except Exception as exc:  # The original exception is retained in the output.
         return {
             "profile_id": profile_id, "timestamp_utc": timestamp, "connected_ip": ip,
+            "response_time_ms": round((time.perf_counter() - started) * 1000, 3),
             "tls_version_requested": requested, "tls_version": "", "negotiated_group": "",
             "measurement_status": classify_tls_error(exc), "error_type": type(exc).__name__,
             "error_message": str(exc)[:1000],
@@ -403,6 +406,7 @@ def measurement_row(domain, endpoint, round_id, probe):
             "prefijo": domain["prefijo"], "top_pais": domain["top_pais"], "rank_global": domain["rank_global"],
             "domain": domain["original_domain"], "final_host": endpoint["final_host"],
             "round_id": round_id, "profile_id": probe["profile_id"], "timestamp_utc": probe["timestamp_utc"],
+            "response_time_ms": probe["response_time_ms"],
             "connected_ip": probe["connected_ip"], "sni": endpoint["sni"], "port": endpoint["port"],
             "tls_version_requested": probe["tls_version_requested"], "tls_version": probe["tls_version"],
             "negotiated_group": probe["negotiated_group"], "measurement_status": probe["measurement_status"],
