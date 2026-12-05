@@ -1,6 +1,6 @@
 # PQC TLS Scanner v4
 
-Escanea dominios con los perfiles TLS/PQC `P0` a `P6` y guarda un Excel.
+Escanea dominios con los perfiles TLS/PQC `P0` a `P6` y guarda un Excel independiente por ronda.
 
 La hoja `measurements` incluye `response_time_ms` para cada perfil. El valor
 representa el tiempo transcurrido desde el inicio del probe hasta completar la
@@ -19,7 +19,7 @@ Parámetros:
 | Parámetro | Uso | Por defecto |
 |---|---|---|
 | `--input` | CSV de dominios | CSV de `v4/data/` |
-| `--output` | Excel de salida | `v4/results/` |
+| `--output` | Carpeta raíz de resultados | `v4/results/` |
 | `--rounds` | Número de rondas | `5` |
 | `--profile-delay` | Pausa entre perfiles | `0.5` segundos |
 | `--timeout` | Tiempo máximo de red | `5` segundos |
@@ -27,6 +27,19 @@ Parámetros:
 | `--catalog-dir` | Carpeta de catálogos | `v4/data/catalogs/` |
 
 No hay pausa entre rondas. Si se omite `--limit`, se procesa todo el CSV.
+
+Cada campaña crea una carpeta propia con un identificador único y un archivo por
+ronda. Los resultados de una ronda se liberan de memoria después de guardarse.
+
+```text
+v4/results/campaign-20261201T195658Z-8814f5/
+  campaign-20261201T195658Z-8814f5_round-01.xlsx
+  campaign-20261201T195658Z-8814f5_round-02.xlsx
+  campaign-20261201T195658Z-8814f5_round-03.xlsx
+```
+
+Cada archivo contiene las hojas `domains`, `discovery`, `endpoints`,
+`measurements`, `infrastructure` y `metadata`. No se genera un archivo combinado.
 
 Los snapshots oficiales se pueden actualizar con:
 

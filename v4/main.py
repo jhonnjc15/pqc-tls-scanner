@@ -12,6 +12,7 @@ import csv
 import hashlib
 import ipaddress
 import json
+import os
 import re
 import socket
 import ssl
@@ -410,11 +411,17 @@ def measurement_row(domain, endpoint, round_id, probe):
             "connected_ip": probe["connected_ip"], "sni": endpoint["sni"], "port": endpoint["port"],
             "tls_version_requested": probe["tls_version_requested"], "tls_version": probe["tls_version"],
             "negotiated_group": probe["negotiated_group"], "measurement_status": probe["measurement_status"],
-            "error_type": probe["error_type"], "error_message": probe["error_message"]}
+             "error_type": probe["error_type"], "error_message": probe["error_message"]}
+
+
+def global_percentage(round_id, domain_index, profile_index, domain_total, total_measurements):
+    completed = ((round_id - 1) * domain_total * len(PROFILES) +
+                 (domain_index - 1) * len(PROFILES) + profile_index + 1)
+    return completed / total_measurements * 100 if total_measurements else 100.0
 
 
 def write_workbook(path, domains, discoveries, endpoints, measurements, infrastructures, metadata):
-    workbook = Workbook()
+    workbook = Workbook(write_only=True)
     sheets = {
         "domains": (list(REQUIRED_COLUMNS) + ["input_row", "normalized_domain", "input_status", "discovery_status", "http_status", "http_error"], domains),
         "discovery": (list(discoveries[0].keys()) if discoveries else ["candidate", "ip"], discoveries),
@@ -422,11 +429,8 @@ def write_workbook(path, domains, discoveries, endpoints, measurements, infrastr
         "measurements": (list(MEASUREMENT_FIELDS), measurements),
         "infrastructure": (list(INFRASTRUCTURE_FIELDS), infrastructures),
     }
-    first = workbook.active
-    first.title = "domains"
     for index, (name, (headers, rows)) in enumerate(sheets.items()):
-        sheet = first if index == 0 else workbook.create_sheet(name)
-        sheet.title = name
+        sheet = workbook.create_sheet(name)
         sheet.append(headers)
         for row in rows:
             sheet.append([row.get(field, "") for field in headers])
@@ -435,7 +439,14 @@ def write_workbook(path, domains, discoveries, endpoints, measurements, infrastr
     for key, value in metadata.items():
         metadata_sheet.append((key, value))
     path.parent.mkdir(parents=True, exist_ok=True)
-    workbook.save(path)
+    temporary_path = path.with_name(f".{path.name}.tmp")
+    temporary_path.unlink(missing_ok=True)
+    try:
+        workbook.save(temporary_path)
+        os.replace(temporary_path, path)
+    except Exception:
+        temporary_path.unlink(missing_ok=True)
+        raise
 
 
 def validate_groups():
@@ -448,7 +459,7 @@ def validate_groups():
 
 
 def measure_endpoint(domain, endpoint, round_id, campaign_id, timeout, profile_delay,
-                     domain_index, domain_total):
+                     domain_index, domain_total, total_measurements):
     rows = []
     for index, profile in enumerate(PROFILES):
         if index:
@@ -458,8 +469,12 @@ def measure_endpoint(domain, endpoint, round_id, campaign_id, timeout, profile_d
         row["campaign_id"] = campaign_id
         rows.append(row)
         domain_percentage = domain_index / domain_total * 100
+        campaign_percentage = global_percentage(
+            round_id, domain_index, index, domain_total, total_measurements
+        )
         print(
             f"[round {round_id}] [{domain_index}/{domain_total} {domain_percentage:5.1f}%] "
+            f"[global {campaign_percentage:6.3f}%] "
             f"{domain['original_domain']} | {profile[0]} | "
             f"{probe['measurement_status']} | {probe['response_time_ms']} ms",
             flush=True,
@@ -469,7 +484,7 @@ def measure_endpoint(domain, endpoint, round_id, campaign_id, timeout, profile_d
 
 def process_domain(domain, round_id, campaign_id, timeout, profile_delay, catalogs,
                    attribution_cache, previous_endpoints, discoveries, endpoints,
-                   measurements, infrastructures, domain_index, domain_total):
+                   measurements, infrastructures, domain_index, domain_total, total_measurements):
     if domain["input_status"] != "VALID":
         domain["discovery_status"] = domain["input_status"]
         return
@@ -492,8 +507,12 @@ def process_domain(domain, round_id, campaign_id, timeout, profile_delay, catalo
                 empty_measurement(domain, None, round_id, profile_id, "No se confirmó un endpoint TLS")
             )
             domain_percentage = domain_index / domain_total * 100
+            campaign_percentage = global_percentage(
+                round_id, domain_index, index, domain_total, total_measurements
+            )
             print(
                 f"[round {round_id}] [{domain_index}/{domain_total} {domain_percentage:5.1f}%] "
+                f"[global {campaign_percentage:6.3f}%] "
                 f"{domain['original_domain']} | {profile_id} | NOT_EXECUTED",
                 flush=True,
             )
@@ -515,7 +534,7 @@ def process_domain(domain, round_id, campaign_id, timeout, profile_delay, catalo
     infrastructures.append(infrastructure)
     measurements.extend(
         measure_endpoint(domain, selected, round_id, campaign_id, timeout, profile_delay,
-                         domain_index, domain_total)
+                         domain_index, domain_total, total_measurements)
     )
 
 
@@ -540,8 +559,10 @@ def main(argv=None):
     validate_groups()
     domains = read_domains(args.input, args.limit)
     campaign_id = f"campaign-{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}-{uuid.uuid4().hex[:6]}"
-    output = args.output or DEFAULT_RESULTS / f"{campaign_id}.xlsx"
-    discoveries, endpoints, measurements, infrastructures = [], [], [], []
+    results_root = args.output or DEFAULT_RESULTS
+    if results_root.suffix.lower() == ".xlsx":
+        results_root = results_root.parent
+    campaign_dir = results_root / campaign_id
     attribution_cache = {}
     catalogs = provider_catalogs(args.catalog_dir)
     started = utc_now()
@@ -559,28 +580,48 @@ def main(argv=None):
     for domain in domains:
         domain.update(discovery_status="NOT_EXECUTED", http_status="", http_error="")
     previous_endpoints = {}
+    current_round_id = None
+    current_round_output = None
+    discoveries, endpoints, measurements, infrastructures = [], [], [], []
+    measurement_count = 0
+    total_measurements = len(domains) * args.rounds * len(PROFILES)
     try:
         for round_id in range(1, args.rounds + 1):
+            current_round_id = round_id
+            current_round_output = campaign_dir / f"{campaign_id}_round-{round_id:02d}.xlsx"
+            discoveries, endpoints, measurements, infrastructures = [], [], [], []
             round_started = utc_now()
+            metadata["round_id"] = round_id
+            metadata[f"round_{round_id}_started_at_utc"] = round_started
             for domain_index, domain in enumerate(domains, 1):
                 process_domain(
                     domain, round_id, campaign_id, args.timeout, args.profile_delay,
                     catalogs, attribution_cache, previous_endpoints, discoveries,
                     endpoints, measurements, infrastructures, domain_index, len(domains),
+                    total_measurements,
                 )
-            metadata[f"round_{round_id}_started_at_utc"] = round_started
             metadata[f"round_{round_id}_ended_at_utc"] = utc_now()
-            write_workbook(output, domains, discoveries, endpoints, measurements, infrastructures, metadata)
+            metadata[f"round_{round_id}_status"] = "COMPLETED"
+            metadata["campaign_status"] = "COMPLETED" if round_id == args.rounds else "RUNNING"
+            if round_id == args.rounds:
+                metadata["ended_at_utc"] = utc_now()
+            write_workbook(current_round_output, domains, discoveries, endpoints, measurements, infrastructures, metadata)
+            measurement_count += len(measurements)
+            discoveries.clear()
+            endpoints.clear()
+            measurements.clear()
+            infrastructures.clear()
     except KeyboardInterrupt:
         metadata["campaign_status"] = "INTERRUPTED"
         metadata["ended_at_utc"] = utc_now()
-        write_workbook(output, domains, discoveries, endpoints, measurements, infrastructures, metadata)
+        if current_round_id is not None and current_round_output is not None:
+            metadata[f"round_{current_round_id}_status"] = "INTERRUPTED"
+            write_workbook(current_round_output, domains, discoveries, endpoints, measurements, infrastructures, metadata)
         raise
     metadata["campaign_status"] = "COMPLETED"
     metadata["ended_at_utc"] = utc_now()
-    write_workbook(output, domains, discoveries, endpoints, measurements, infrastructures, metadata)
-    print(f"Excel: {output}")
-    print(f"Campaña: {campaign_id}; dominios: {len(domains)}; mediciones: {len(measurements)}")
+    print(f"Resultados: {campaign_dir}")
+    print(f"Campaña: {campaign_id}; dominios: {len(domains)}; mediciones: {measurement_count}")
 
 
 if __name__ == "__main__":
