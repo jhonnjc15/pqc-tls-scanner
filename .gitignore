@@ -32,3 +32,7 @@ Thumbs.db
 v2/results/
 v2/data/
 v2/graphics*
+
+# Excel generado por el análisis v4
+v4/analisis/**/*.xlsx
+v4/analisis/**/.~lock.*

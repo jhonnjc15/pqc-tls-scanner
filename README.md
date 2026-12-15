@@ -34,3 +34,36 @@ uv run --python 3.15 python -c 'import sys, ssl; print(sys.version); print(ssl.O
 ## Por qué Python 3.15
 
 Las APIs `set_groups()` / `get_groups()` / `SSLSocket.group()` para inspeccionar y configurar grupos de intercambio de claves TLS 1.3 (incluyendo híbridos PQC como `X25519MLKEM768`) **solo existen en Python 3.15+**. Python 3.14 no las tiene.
+
+## Análisis v4
+
+El análisis reproducible se encuentra en `v4/analisis/`. Utiliza la campaña
+consolidada de cinco rondas y genera las tablas canónicas y los KPI para el
+paper.
+
+### Generar tablas base
+
+```bash
+uv run python v4/analisis/src/build_analysis.py \
+  --campaign campaign-20261205T000645Z-13ea0b
+```
+
+El comando lee la campaña desde `v4/results/` y genera:
+
+- `v4/analisis/tables/consolidated_measurements.xlsx`;
+- `v4/analisis/tables/domain_round.xlsx`;
+- `v4/analisis/tables/profile_summary.xlsx`;
+- `v4/analisis/tables/domain_summary.xlsx`.
+
+### Ejecutar notebooks y KPI
+
+```bash
+cd v4/analisis/notebooks
+
+for notebook in *.ipynb; do
+  uv run jupyter execute --inplace --timeout=300 "$notebook"
+done
+```
+
+Los KPI se guardan en `v4/analisis/tables/aggregated/`. Los Excel son salidas
+generadas localmente y están excluidos de Git.
